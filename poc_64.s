@@ -1,5 +1,5 @@
 ; PoC: jump into and out of a runtime-written RWX block (no libc)
-; build: nasm -f elf64 poc.s -o poc.o && ld poc.o -o poc
+; build: nasm -f elf64 poc_64.s -o poc_64.o && ld poc_64.o -o poc_64
 
 global _start
 
