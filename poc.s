@@ -69,9 +69,9 @@ stub_start:
     mov eax, SYS_WRITE
     mov edi, STDOUT
     lea rsi, [rel msg]
-    mov edx, msg_end - msg
+    mov edx, msg_size
     syscall
     jmp rbx
 msg: db "OK", 10
-msg_end:
+msg_size equ $ - msg
 stub_end:
