@@ -3,19 +3,44 @@
 
 global _start
 
+; ---- syscall numbers (x86_64 Linux) ----
+SYS_WRITE       equ 1
+SYS_MMAP        equ 9
+SYS_EXIT        equ 60
+
+; ---- mmap protection / flags ----
+PROT_READ       equ 0x1
+PROT_WRITE      equ 0x2
+PROT_EXEC       equ 0x4
+PROT_RWX        equ PROT_READ | PROT_WRITE | PROT_EXEC
+MAP_PRIVATE     equ 0x02
+MAP_ANONYMOUS   equ 0x20
+MAP_PRIV_ANON   equ MAP_PRIVATE | MAP_ANONYMOUS
+MMAP_ERR_MIN    equ -4095       ; return values >= this (unsigned) are -errno
+
+; ---- file descriptors ----
+STDOUT          equ 1
+MMAP_NO_FD      equ -1          ; anonymous mapping: no backing file
+MMAP_NO_OFFSET  equ 0
+
+; ---- sizes / exit codes ----
+BLOCK_SIZE      equ 4096
+EXIT_OK         equ 0
+EXIT_FAIL       equ 1
+
 section .text
 
 _start:
-    ; mmap(NULL, 4096, RWX, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)
-    mov eax, 9
+    ; mmap(NULL, BLOCK_SIZE, PROT_RWX, MAP_PRIV_ANON, MMAP_NO_FD, MMAP_NO_OFFSET)
+    mov eax, SYS_MMAP
     xor edi, edi
-    mov esi, 4096
-    mov edx, 7              ; PROT_READ|PROT_WRITE|PROT_EXEC
-    mov r10d, 0x22          ; MAP_PRIVATE|MAP_ANONYMOUS
-    mov r8, -1
-    xor r9d, r9d
+    mov esi, BLOCK_SIZE
+    mov edx, PROT_RWX
+    mov r10d, MAP_PRIV_ANON
+    mov r8, MMAP_NO_FD
+    mov r9d, MMAP_NO_OFFSET
     syscall
-    cmp rax, -4095          ; kernel error range
+    cmp rax, MMAP_ERR_MIN
     jae fail
     mov r12, rax            ; block address
 
@@ -30,19 +55,19 @@ _start:
     jmp r12
 
 back:
-    mov eax, 60
-    xor edi, edi
+    mov eax, SYS_EXIT
+    mov edi, EXIT_OK
     syscall
 
 fail:
-    mov eax, 60
-    mov edi, 1
+    mov eax, SYS_EXIT
+    mov edi, EXIT_FAIL
     syscall
 
 ; ---- template (position-independent) ----
 stub_start:
-    mov eax, 1
-    mov edi, 1
+    mov eax, SYS_WRITE
+    mov edi, STDOUT
     lea rsi, [rel msg]
     mov edx, msg_end - msg
     syscall
