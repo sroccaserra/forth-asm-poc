@@ -64,6 +64,39 @@ It follows the same steps as the 64-bit version. These parts differ:
   stub_start`. This is fine for a static, non-PIE binary.
 - **Linking:** `ld -m elf_i386`, with `nasm -f elf32`.
 
+## Why `mmap`, and not `.data`?
+
+Can a program reserve memory in `.data`, write code there and jump to it? Not
+directly, but there is a way.
+
+- **Plain `.data` and `.bss` fail.** `ld` puts them in a read-write segment
+  without execute permission (`RW`). Jumping there faults because of the NX
+  bit. Tested on x86_64: a `call` into a byte in `.data` ends with a
+  segmentation fault (exit 139).
+- **A writable and executable section works.** In NASM:
+
+  ```
+  section .jit progbits alloc exec write align=16
+  buf: times 4096 db 0
+  ```
+
+  `ld` places it in a segment with `RWE` permissions (check with
+  `readelf -lW`), and a jump into it runs. `ld` prints the warning `LOAD
+  segment with RWX permissions`. It is harmless here. Two other ways to get
+  the same effect are `ld -N` (`--omagic`), which makes the whole image
+  writable, and `mprotect` on a page-aligned region of `.data`.
+- **Why the PoC uses `mmap` anyway:**
+  - The question is whether a program can allocate a writable block at
+    runtime and jump into it. A Forth dictionary needs exactly that, and
+    `mmap` tests the real mechanism.
+  - A `.jit` section has a fixed size, so the dictionary can never grow past
+    what was reserved.
+  - A static RWX section is writable and executable from program start, which
+    is a weaker setup.
+
+For a Forth, a fixed-size RWX section would be a reasonable simplification.
+Switching to `mmap` later costs little.
+
 ## Scope
 
 This only tests the jump in and out of a runtime-written block. The mini
