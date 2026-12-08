@@ -16,12 +16,16 @@ Read `README.md` for what the PoC proves and how it works (RWX `mmap` block, stu
 
 - User wants a **direct-threaded** Forth (README says so). Leaving a word is `jmp`, not `ret`; no `call`/`ret` in the inner interpreter.
 - Names: `poc_64.s` / `poc_32.s` (user's choice).
-- JONESFORTH is **indirect threaded** (`NEXT` = `lodsl; jmp *(%eax)`), documents direct threading as an alternative but doesn't implement it. Data stack = `%esp` (push/pop), return stack = `%ebp` by hand. Helpers like `_KEY`/`_WORD` take args in registers, so `call`/`ret` never offsets the data stack. All of this is from memory, not re-read.
-- Data stack tradeoffs discussed: `rsp` as data stack is compact and fast but shares `rsp` with `call`, signals, overflow is silent (underflow reads `argc`/`argv`; JONESFORTH saves initial `esp` in `S0`). A custom stack allows bounds checks and guard pages. Size of JONESFORTH's data stack = process stack, bounded by `ulimit -s`; its return stack is a `.bss` array (I recall 8192 bytes, unverified).
+- JONESFORTH is **indirect threaded** (`NEXT` = `lodsl; jmp *(%eax)`), documents direct threading as an alternative but doesn't implement it. Data stack = `%esp` (push/pop), return stack = `%ebp` by hand (8192 bytes in `.bss`). Helpers like `_KEY`/`_WORD` take args in registers, so `call`/`ret` never offsets the data stack. Verified against the source with line numbers in `docs/research/forth-in-assembly.md`.
+- Data stack tradeoffs discussed: `rsp` as data stack is compact and fast but shares `rsp` with `call`, signals, overflow is silent (underflow reads `argc`/`argv`). JONESFORTH saves the initial `esp` in `S0` (jf.S:568), but only `jonesforth.f` reads it, not the assembly. A custom stack allows bounds checks and guard pages. JONESFORTH's data stack is the Linux process stack with no init or checks; that it is bounded by `ulimit -s` is my inference, not stated in its source (UNVERIFIED).
+- `call` / `pop` as a get-PC idiom (used in `poc_32.s`) is **not free**: Agner Fog calls it a "Bad method!" because the unmatched `call` makes later returns mispredict on many CPUs. The preferred form is a thunk (`call get_thunk_ecx`, body `mov ecx,[esp]; ret`, as GCC's `__x86.get_pc_thunk.*`). Earlier in the session I said the opposite; that was wrong. Performance only, not correctness.
 - Buffered `KEY` (4096-byte buffer, refill with `read` when empty) is worth writing; per-character `read` costs ~a syscall each. Start simple, swap later; only `KEY` changes.
-- colorForth (Howerd Oakford's version, verified against its source this session): `eax` = top of stack, `esi` = rest of data stack, `esp` = return stack. `dup` = `lea esi,[esi-4]; mov [esi],eax`, `drop` = `lodsd`. Native/subroutine-threaded. Four cooperative tasks (`main`, `draw`, `serv1`, `serv2`), each with its own stack pair; switch = swap `esp`, with `esi` saved on the return stack. `serv1`/`serv2` are do-nothing placeholders. No underflow check code found, only a gap reserved below the stacks. Findings came from small-model summaries of the file, so quotes are worth re-checking.
+- colorForth (Howerd Oakford's version, verified against its source this session): `eax` = top of stack, `esi` = rest of data stack, `esp` = return stack. `dup` = `lea esi,[esi-4]; mov [esi],eax`, `drop` = `lodsd`. Native/subroutine-threaded. Four cooperative tasks (`main`, `draw`, `serv1`, `serv2`), each with its own stack pair; switch = swap `esp`, with `esi` saved on the return stack. `serv1`/`serv2` are do-nothing placeholders. The only stack check is a clamp in `abort_action` (resets `esp`, and `esi` to `DATA_STACK_0+4` if at or above it), plus a fill pattern and `analyse_stacks` as a measurement aid; the gap below the stacks is never read. Stack addresses were computed from the real `%define` chain and match `StackSizes.f`. Details and line numbers: `docs/research/forth-in-assembly.md`. The file was grepped for stack, task and abort code, not read line by line.
+- JONESFORTH's dictionary comes from `brk`, fixed 64 KiB, no growth or bounds check on `HERE`, and is never executed as data, so it needs no RWX memory.
 
 ## Sources found
+
+Full, cited findings (with a Corrections section and what could not be verified): `docs/research/forth-in-assembly.md`. Read it before relying on anything below.
 
 - https://github.com/Howerd/colorForth, file `cf2023.nasm` (raw: `https://raw.githubusercontent.com/Howerd/colorForth/master/cf2023.nasm`, ~287k characters; I read all of it only through targeted summaries). Also `StackSizes.f` (not opened).
 - https://colorforth.github.io/forth.html (register/instruction table), https://colorforth.github.io/cf.htm.
@@ -41,7 +45,7 @@ Read `README.md` for what the PoC proves and how it works (RWX `mmap` block, stu
 
 ## Suggested skills
 
-- `research`: capture the JONESFORTH and colorForth findings as a Markdown file in the repo (currently only in this conversation), and re-verify the from-memory JONESFORTH claims against its source.
+- `research`: the JONESFORTH and colorForth findings are now in `docs/research/forth-in-assembly.md`; use it again only for new questions (e.g. the parts of `cf2023.nasm` and `jonesforth.f` not read yet).
 - `superpowers:brainstorming`: before choosing the register assignment and threading model, since the code isn't designed yet.
 - `grilling`: to stress-test the register and stack-layout decisions before building.
 - `superpowers:verification-before-completion`: run `make test` and confirm output before claiming anything works.
